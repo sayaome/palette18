@@ -26,6 +26,8 @@ FOUNDATION_EXPORT void P18PopClockAppearanceContext(P18ClockAppearanceContext pr
 FOUNDATION_EXPORT BOOL P18ClockAppearanceContextIsActive(void);
 FOUNDATION_EXPORT P18IconImageStyle P18CurrentClockAppearanceStyle(void);
 FOUNDATION_EXPORT UIColor *P18CurrentClockTintColor(void);
+FOUNDATION_EXPORT UIImage *P18DisplayedClockImage(SBIconImageView *view, UIImage *displayed);
+FOUNDATION_EXPORT UIImage *P18SquareClockImageForLaunch(SBIconImageView *view);
 FOUNDATION_EXPORT UIImage *P18RenderClockContentsImage(SBIconImageView *view, UIImage *image);
 FOUNDATION_EXPORT void P18InvalidateClockArtwork(SBIconImageView *view);
 FOUNDATION_EXPORT void P18InvalidateClockRefreshToken(SBIconImageView *view);

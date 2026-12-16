@@ -1,4 +1,5 @@
 #import "P18IconAppearanceInternal.h"
+#import "P18LiveIconAppearance.h"
 #import "../widgets/P18WidgetAppearance.h"
 #import "../../private/IconRendering.h"
 #import "../../private/ChronoUIServices.h"
@@ -357,6 +358,9 @@ void P18NotifyIconAppearanceChanged(SBHIconImageCache *cache, SBIcon *icon) {
         matching.icon = icon;
         matching.cache = cache;
         matching.state = state;
+        if ([imageView isKindOfClass:NSClassFromString(@"SBHClockApplicationIconImageView")]) {
+            displayed = P18DisplayedClockImage(imageView, displayed);
+        }
         matching.displayed = displayed;
     }
     if (view) {
