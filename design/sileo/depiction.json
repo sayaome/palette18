@@ -8,7 +8,7 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "Palette18 aims to be a 1:1 backport of iOS 18’s Home Screen customization to iOS 16, with a few extras in Settings. To get to **Customize**, tap **+** in Home Screen edit mode."
+          "markdown": "Palette18 aims to be a 1:1 backport of iOS 18’s Home Screen customization to iOS and iPadOS 15–17, with a few extras in Settings. To get to **Customize**, tap **+** in Home Screen edit mode.\n\nSupports both rootless and RootHide jailbreaks."
         },
         {
           "class": "DepictionScreenshotsView",
