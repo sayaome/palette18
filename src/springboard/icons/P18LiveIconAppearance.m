@@ -12,6 +12,7 @@
 #import <string.h>
 
 static char P18ClockArtworkCacheKey;
+static char P18ClockSquareImageKey;
 static char P18ClockRefreshTokenKey;
 static NSString *const P18ClockSizeTransitionFadeKey = @"P18ClockIconSizeTransitionOpacity";
 enum { P18ClockMetricsBufferSize = 512 };
@@ -48,8 +49,8 @@ static BOOL P18ImageMatches(UIImage *left, UIImage *right) {
            left.imageOrientation == right.imageOrientation;
 }
 
-static NSData *P18ClockRGBABytes(UIImage *image, size_t targetWidth, size_t targetHeight,
-                                 size_t *widthOut, size_t *heightOut) {
+static NSMutableData *P18ClockRGBABytes(UIImage *image, size_t targetWidth, size_t targetHeight,
+                                        size_t *widthOut, size_t *heightOut) {
     CGImageRef imageRef = image.CGImage;
     if (!imageRef) {
         return nil;
@@ -209,14 +210,36 @@ static BOOL P18ClockColorComponents(UIColor *color, CGFloat components[4]) {
     return valid;
 }
 
+static UIImage *P18ClockImageFromPixels(NSData *output, size_t width, size_t height,
+                                        CGFloat scale) {
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace)
+        return nil;
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)output);
+    if (!provider) {
+        CGColorSpaceRelease(colorSpace);
+        return nil;
+    }
+    CGImageRef image = CGImageCreate(width, height, 8, 32, width * 4, colorSpace,
+                                     kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
+                                     provider, NULL, false, kCGRenderingIntentRelativeColorimetric);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(colorSpace);
+    if (!image)
+        return nil;
+    UIImage *result = [UIImage imageWithCGImage:image scale:scale orientation:UIImageOrientationUp];
+    CGImageRelease(image);
+    return result;
+}
+
 static UIImage *P18ClockComposeImage(UIImage *darkBackground, NSData *numberCoverage,
                                      NSData *sourceAlpha, size_t width, size_t height,
                                      CGFloat dialRadius, P18IconImageStyle style,
                                      UIColor *tintColor) {
     size_t backgroundWidth = 0, backgroundHeight = 0;
-    NSData *background =
+    NSMutableData *squareOutput =
         P18ClockRGBABytes(darkBackground, 0, 0, &backgroundWidth, &backgroundHeight);
-    if (!background || backgroundWidth != width || backgroundHeight != height ||
+    if (!squareOutput || backgroundWidth != width || backgroundHeight != height ||
         numberCoverage.length != width * height || sourceAlpha.length != width * height) {
         return nil;
     }
@@ -241,7 +264,7 @@ static UIImage *P18ClockComposeImage(UIImage *darkBackground, NSData *numberCove
     }
 
     NSMutableData *output = [NSMutableData dataWithLength:width * height * 4];
-    const uint8_t *backgroundPixels = background.bytes;
+    uint8_t *squarePixels = squareOutput.mutableBytes;
     const uint8_t *numberPixels = numberCoverage.bytes;
     const uint8_t *alphaPixels = sourceAlpha.bytes;
     uint8_t *outputPixels = output.mutableBytes;
@@ -256,38 +279,29 @@ static UIImage *P18ClockComposeImage(UIImage *darkBackground, NSData *numberCove
             CGFloat dialCoverage = MIN(1.0, MAX(0.0, dialRadius + 0.5 - hypot(dx, dy)));
             CGFloat faceAlpha = dial[3] * dialCoverage;
             CGFloat numberAlpha = numbers[3] * ((CGFloat)numberPixels[y * width + x] / 255.0);
-            const uint8_t *base = backgroundPixels + y * rowBytes + x * 4;
-            CGFloat result[3];
-            for (NSUInteger channel = 0; channel < 3; channel++) {
-                CGFloat baseValue = (CGFloat)base[channel] / 255.0;
-                CGFloat faceValue = dial[channel] * faceAlpha + baseValue * (1.0 - faceAlpha);
-                result[channel] = numbers[channel] * numberAlpha + faceValue * (1.0 - numberAlpha);
-            }
-            CGFloat alpha = (CGFloat)alphaPixels[y * width + x] / 255.0;
             uint8_t *pixel = outputPixels + y * rowBytes + x * 4;
-            pixel[0] = (uint8_t)lrint(MIN(1.0, result[0] * alpha) * 255.0);
-            pixel[1] = (uint8_t)lrint(MIN(1.0, result[1] * alpha) * 255.0);
-            pixel[2] = (uint8_t)lrint(MIN(1.0, result[2] * alpha) * 255.0);
-            pixel[3] = (uint8_t)lrint(alpha * 255.0);
+            uint8_t *square = squarePixels + y * rowBytes + x * 4;
+            pixel[3] = alphaPixels[y * width + x];
+            square[3] = 255;
+            for (NSUInteger channel = 0; channel < 3; channel++) {
+                CGFloat baseValue = (CGFloat)square[channel] / 255.0;
+                CGFloat faceValue = dial[channel] * faceAlpha + baseValue * (1.0 - faceAlpha);
+                CGFloat value = numbers[channel] * numberAlpha + faceValue * (1.0 - numberAlpha);
+                value = MIN(1.0, MAX(0.0, value));
+                square[channel] = (uint8_t)lrint(value * 255.0);
+                pixel[channel] = (uint8_t)lrint(value * pixel[3]);
+            }
         }
     }
 
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    if (!colorSpace)
-        return nil;
-    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)output);
-    CGImageRef image = CGImageCreate(width, height, 8, 32, rowBytes, colorSpace,
-                                     kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
-                                     provider, NULL, false, kCGRenderingIntentRelativeColorimetric);
-    CGDataProviderRelease(provider);
-    CGColorSpaceRelease(colorSpace);
-    if (!image)
-        return nil;
-    UIImage *result = [UIImage imageWithCGImage:image
-                                          scale:darkBackground.scale
-                                    orientation:UIImageOrientationUp];
-    CGImageRelease(image);
-    return result;
+    UIImage *masked = P18ClockImageFromPixels(output, width, height, darkBackground.scale);
+    UIImage *square = P18ClockImageFromPixels(squareOutput, width, height, darkBackground.scale);
+    // Keep the square dial with the exact frame SpringBoard copies to its launch view.
+    if (masked && square) {
+        objc_setAssociatedObject(masked, &P18ClockSquareImageKey, square,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return masked;
 }
 
 static P18ClockArtworkCache *P18ClockCacheForImageView(SBIconImageView *view) {
@@ -448,6 +462,38 @@ static void P18PrepareClockImage(SBIconImageView *imageView, UIImage *source,
             }
         });
     });
+}
+
+UIImage *P18DisplayedClockImage(SBIconImageView *view, UIImage *displayed) {
+    // displayedImage may wrap the same CGImage in a new UIImage without its square dial.
+    if (!NSThread.isMainThread || !displayed.CGImage)
+        return displayed;
+    P18ClockArtworkCache *cache = objc_getAssociatedObject(view, &P18ClockArtworkCacheKey);
+    if (P18ImageMatches(displayed, cache.darkImage))
+        return cache.darkImage;
+    if (P18ImageMatches(displayed, cache.tintedImage))
+        return cache.tintedImage;
+    return displayed;
+}
+
+UIImage *P18SquareClockImageForLaunch(SBIconImageView *view) {
+    if (!NSThread.isMainThread)
+        return nil;
+
+    UIImage *displayed = nil;
+    if (!P18MatchingIconAppearanceForImageView(view, NULL, &displayed)) {
+        // SpringBoard can request the square image on the original view as well.
+        P18ClockArtworkCache *cache = objc_getAssociatedObject(view, &P18ClockArtworkCacheKey);
+        P18IconImageStyle style = P18IconImageStyleLight;
+        UIColor *tint = nil;
+        if (!cache || !P18GetIconAppearanceForImageView(view, &style, &tint))
+            return nil;
+        if (style == P18IconImageStyleDark)
+            displayed = cache.darkImage;
+        else if (style == P18IconImageStyleTinted && [cache.tintedImageColor isEqual:tint])
+            displayed = cache.tintedImage;
+    }
+    return objc_getAssociatedObject(displayed, &P18ClockSquareImageKey);
 }
 
 UIImage *P18RenderClockContentsImage(SBIconImageView *imageView, UIImage *image) {

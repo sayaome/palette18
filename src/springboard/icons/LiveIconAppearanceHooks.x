@@ -28,6 +28,10 @@
     P18ClockAppearanceContext previous = P18PushClockAppearanceContext(self);
     UIImage *image = %orig;
     P18PopClockAppearanceContext(previous);
+    UIImage *square = P18SquareClockImageForLaunch(self);
+    if (square && (!image || (square.scale == image.scale && CGSizeEqualToSize(square.size, image.size)))) {
+        return square;
+    }
     return P18RenderClockContentsImage(self, image);
 }
 
